@@ -13,6 +13,7 @@ func run() -> void:
     game = load("res://scenes/tutorial.tscn").instantiate()
     root.add_child(game)
     game.set_process(false)
+    expect(game.layer.visible and not game.simulation_blocked() and game.card_buttons.size() == 5, "Training opens directly on usable card controls without campaign cutscenes")
     var s = game.sim
     expect(not game.completed(), "Cards must require selection")
     s.choose_card("supplies")

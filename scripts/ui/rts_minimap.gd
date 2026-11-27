@@ -15,7 +15,7 @@ var terrain_revision := -1
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	tooltip_text = "金色矿点 · 蓝色魔泉 · 紫色灵视塔\n左键定位；右键下令；Shift 连续指令\n红色闪圈：受袭；蓝色外圈：空闲部队"
+	tooltip_text = "金色矿点 · 蓝色魔泉 · 紫色灵视塔\n左键定位；右键下令；Shift 连续指令\n红色闪圈：受袭；蓝色外圈：空闲部队\n金色外圈：清剿据点（Space 切换定位）"
 	var padding := Vector2(30, 30) if expanded_map else Vector2(12, 12)
 	var fit := (size - padding) / Vector2(Field.WIDTH, Field.HEIGHT)
 	var pixel := minf(fit.x, fit.y)
@@ -122,6 +122,10 @@ func draw_map(canvas: Node2D) -> void:
 		if building.team != 0 and not game.sim.is_visible(game.sim.point(building)): continue
 		var p := surface_point(game.sim.point(building))
 		var c: Color = game.team_color(int(building.team))
+		if building.team == 1 and game.sim.phase == "cleanup":
+			canvas.draw_arc(p, icon_size + 4, 0, TAU, 24, Color("f0c777"), 1.5)
+			if int(building.id) == game.cleanup_focus_id: canvas.draw_arc(p, icon_size + 7, 0, TAU, 24, Color("eefaff"), 1.0)
+			if expanded_map: canvas.draw_string(game.FONT, p + Vector2(10, 14), "清剿目标", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f0c777"))
 		if building.kind == "outpost":
 			canvas.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -icon_size - 1), p + Vector2(icon_size + 1, 0), p + Vector2(0, icon_size + 1), p + Vector2(-icon_size - 1, 0)]), c)
 		else: canvas.draw_rect(Rect2(p - Vector2.ONE * icon_size, Vector2.ONE * icon_size * 2), c)

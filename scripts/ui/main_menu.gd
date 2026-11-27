@@ -8,6 +8,7 @@ const FrostMenu = preload("res://scripts/ui/frost_menu.gd")
 const GAME_SCENE_PATH := "res://scenes/expedition.tscn"
 const PixelUITheme = preload("res://scripts/ui/pixel_ui.gd")
 const SessionScript = preload("res://scripts/autoload/session.gd")
+const Rules = preload("res://scripts/data/rts_rules.gd")
 const PIXEL_FONT: FontFile = preload("res://assets/fonts/fusion_pixel_12px_prop.ttf")
 const HERO_STANDEE: Texture2D = preload("res://assets/ui/menu_character.png")
 const SELECT_SOUND: AudioStream = preload("res://assets/audio/ui/main_menu_select.mp3")
@@ -29,6 +30,9 @@ var _options_overlay: Control = null
 var _overlay_mode := ""
 var _seed_input: LineEdit
 var _seed_hint: Label
+var _difficulty := "baka"
+var _difficulty_buttons: Dictionary = {}
+var _difficulty_hint: Label
 
 # 立绘动效状态
 var _hero: TextureRect = null
@@ -260,6 +264,7 @@ func _add_menu_item(text: String, handler: Callable, disabled := false) -> void:
 
 func _on_new_game_pressed() -> void:
 	_overlay_mode = "new"
+	_difficulty = "baka"
 	_show_slot_overlay("选择存档槽位 · 开始新游戏")
 
 
@@ -275,6 +280,9 @@ func _show_slot_overlay(title_text: String) -> void:
 	panel.name = "ArchivePanel"
 	panel.position = Vector2(230, 40)
 	panel.size = Vector2(720, 580)
+	if _overlay_mode == "new":
+		panel.position.y = 10
+		panel.size.y = 640
 	_slot_overlay.add_child(panel)
 	FrostMenu.decorate(panel, "新的远征" if _overlay_mode == "new" else "继续远征", "ICE FRONTLINE  /  三份独立指挥档案")
 	if _overlay_mode == "new":
@@ -290,21 +298,37 @@ func _show_slot_overlay(title_text: String) -> void:
 		FrostMenu.button(panel,"随机",Vector2(568,124),Vector2(116,40),func():
 			_seed_input.text = str(randi_range(0,2147483647)))
 		_seed_hint = FrostMenu.label(panel,"相同种子生成相同地图。选择下方档案开始。",Vector2(36,174),Vector2(648,30),15,Color("8db3c6"))
+		FrostMenu.label(panel,"难度",Vector2(36,212),Vector2(100,32))
+		_difficulty_buttons.clear()
+		var index := 0
+		for level in ["baka", "hard"]:
+			var button := FrostMenu.button(panel,Rules.difficulty_name(level),Vector2(142 + index * 226,208),Vector2(210,38),select_difficulty.bind(level))
+			button.toggle_mode = true
+			_difficulty_buttons[level] = button
+			index += 1
+		_difficulty_hint = FrostMenu.label(panel,"",Vector2(36,254),Vector2(648,34),14,Color("a8d3e3"))
+		select_difficulty(_difficulty)
 	else:
 		FrostMenu.label(panel,"选择一份档案，接续上次的远征。",Vector2(36,138),Vector2(648,40),18)
 	for slot in SaveManager.SLOT_COUNT: _build_slot_row(panel,slot)
-	FrostMenu.button(panel,"返回",Vector2(36,522),Vector2(648,36),_hide_overlays)
+	FrostMenu.button(panel,"返回",Vector2(36,586 if _overlay_mode == "new" else 522),Vector2(648,36),_hide_overlays)
+
+func select_difficulty(level: String) -> void:
+	_difficulty = Rules.normalize_difficulty(level)
+	for key in _difficulty_buttons: _difficulty_buttons[key].set_pressed_no_signal(key == _difficulty)
+	_difficulty_hint.text = Rules.DIFFICULTIES[_difficulty].description
 
 func _build_slot_row(panel: Panel, slot: int) -> void:
 	var summary := SaveManager.get_slot_summary(slot)
 	var has_save := not summary.is_empty()
-	var row := FrostMenu.button(panel,"",Vector2(36,218 + slot * 98),Vector2(648,84),func(): _on_slot_chosen(slot))
+	var row_y := 302 + slot * 84 if _overlay_mode == "new" else 218 + slot * 98
+	var row := FrostMenu.button(panel,"",Vector2(36,row_y),Vector2(648,76 if _overlay_mode == "new" else 84),func(): _on_slot_chosen(slot))
 	row.disabled = _overlay_mode == "continue" and not has_save
 	FrostMenu.label(row,"%02d" % (slot+1),Vector2(18,16),Vector2(60,48),32,Color("76bbd4"))
 	FrostMenu.label(row,"远征档案" if has_save else "空白档案",Vector2(92,10),Vector2(480,28),20)
 	var detail := "开启一段新的远征" if _overlay_mode == "new" else "尚未创建存档"
 	if has_save:
-		detail = "第 %d 波  ·  金币 %d  ·  %s" % [summary.wave,summary.frost,str(summary.saved_at).replace("T"," ")]
+		detail = "%s · 第 %d 波  ·  金币 %d  ·  %s" % [Rules.difficulty_name(summary.difficulty),summary.wave,summary.frost,str(summary.saved_at).replace("T"," ")]
 	FrostMenu.label(row,detail,Vector2(92,44),Vector2(526,26),14,Color("8db3c6"))
 	FrostMenu.label(row,"›",Vector2(610,22),Vector2(28,34),26)
 
@@ -322,7 +346,7 @@ func _on_slot_chosen(slot: int, confirmed := false) -> void:
 		shield.color = Color(0.01,0.03,0.06,0.88)
 		_slot_overlay.add_child(shield)
 		shield.add_child(confirm)
-		FrostMenu.decorate(confirm,"覆盖档案 %02d？" % (slot+1),"开始新游戏会替换该槽位的已有进度")
+		FrostMenu.decorate(confirm,"覆盖档案 %02d？" % (slot+1),"新远征难度：%s · 将替换该槽位已有进度" % Rules.difficulty_name(_difficulty))
 		FrostMenu.button(confirm,"确认开始新的远征",Vector2(32,160),Vector2(596,56),func():
 			shield.queue_free()
 			_on_slot_chosen(slot,true))
@@ -335,6 +359,7 @@ func _on_slot_chosen(slot: int, confirmed := false) -> void:
 			_seed_input.grab_focus()
 			return
 		SessionScript.requested_map_seed = str(int(seed_text)) if not seed_text.is_empty() else ""
+		SessionScript.requested_difficulty = _difficulty
 		SessionScript.current_slot = slot
 		SessionScript.pending_load_slot = -1
 		SaveManager.delete_slot(slot)

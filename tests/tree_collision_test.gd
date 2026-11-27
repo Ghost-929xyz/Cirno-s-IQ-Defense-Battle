@@ -12,6 +12,7 @@ func run() -> void:
 	var game = load("res://scenes/expedition.tscn").instantiate()
 	game.random_map_enabled = false
 	root.add_child(game)
+	game.story_dialogue.finish() # Skip opening for this gameplay fixture.
 	game.paused = true
 	game.sim.choose_card("supplies")
 	game.sim.choose_card("mana")

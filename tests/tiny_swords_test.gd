@@ -17,6 +17,7 @@ func run() -> void:
 	var game = load("res://scenes/expedition.tscn").instantiate()
 	game.random_map_enabled = false
 	root.add_child(game)
+	game.story_dialogue.finish() # Skip opening for this gameplay fixture.
 	await process_frame
 	var map = game.tile_map
 	check(map.get_node("Ground") is TileMapLayer, "Real editable TileMapLayer ground")

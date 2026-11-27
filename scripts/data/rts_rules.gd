@@ -1,6 +1,17 @@
 extends RefCounted
 ## Values absent from the source documents are deliberately centralized here.
 const START_GOLD := 900
+const DIFFICULTIES := {
+	"baka": {"name": "BAKA", "enemy_hp": 0.6, "enemy_attack": 0.5, "description": "慢速战斗；敌军与野怪生命 60%、攻击 50%，敌方建筑耐久 60%。"},
+	"hard": {"name": "困难", "enemy_hp": 1.0, "enemy_attack": 1.0, "description": "敌方使用原始数值，适合熟悉军团指挥的玩家。"},
+}
+
+static func normalize_difficulty(value: String) -> String:
+	return value if DIFFICULTIES.has(value) else "hard"
+
+static func difficulty_name(value: String) -> String:
+	return DIFFICULTIES[normalize_difficulty(value)].name
+
 const START_BAKA := 100.0
 const PREP_SECONDS := 75.0
 const WAVE_SECONDS := 55.0
@@ -38,7 +49,11 @@ static func terrain_radius(kind: String) -> float:
 	return 0.30 if kind in MOUNTED else 0.16
 
 static func sight_radius(kind: String) -> float:
-	return 8.0 if kind == "scout" else 5.0
+	return 11.0 if kind in ["scout", "sniper", "sniper_plus"] else 8.0
+
+static func attack_interval(speed: float, difficulty := "hard") -> float:
+	# Only BAKA slows combat; hard retains the original spreadsheet cadence.
+	return (4.0 if normalize_difficulty(difficulty) == "baka" else 1.0) / maxf(0.1, speed)
 
 static func visual_scale(kind: String) -> float:
 	return 1.40 if kind in MOUNTED else (1.14 if kind in ["heavy_infantry", "berserker", "berserker_plus"] else 1.0)

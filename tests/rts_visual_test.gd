@@ -13,6 +13,7 @@ func run() -> void:
 	await process_frame
 	var scene = load("res://scenes/expedition.tscn").instantiate()
 	root.add_child(scene)
+	scene.story_dialogue.finish() # Skip opening for this gameplay fixture.
 	await create_timer(0.6).timeout
 	root.get_texture().get_image().save_png("res://.tools/rts-cards.png")
 	scene.pick_card("supplies")

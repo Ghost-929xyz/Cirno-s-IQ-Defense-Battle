@@ -4,6 +4,9 @@ var actions: Dictionary = {}
 var battle_allowed := false
 var training_tree_id := -1
 
+func building_protected(_building: Dictionary) -> bool:
+	return false # The teaching battle has one wave and a destructible practice camp.
+
 func update_visibility() -> void:
 	super.update_visibility()
 	for unit in living(1):

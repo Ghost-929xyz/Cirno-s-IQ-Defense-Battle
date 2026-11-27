@@ -65,6 +65,7 @@ func run() -> void:
 	s.hit(u,foe,1,true)
 	check(s.audio_events.is_empty(),"Dead targets do not emit duplicate sounds")
 	var building: Dictionary = s.add_building("outpost",1,Vector2(20,20))
+	s.phase = "cleanup" # Enemy structures can only break after their shield falls.
 	s.hit(u,building,99999,true)
 	check(kinds(s).has("building_break"),"Destroyed structure emits destruction feedback")
 	s.audio_events.clear()
@@ -78,6 +79,7 @@ func run() -> void:
 	var game = load("res://scenes/expedition.tscn").instantiate()
 	game.random_map_enabled = false
 	root.add_child(game)
+	game.story_dialogue.finish() # Skip opening for this gameplay fixture.
 	game.set_process(false)
 	game.sim.phase = "prep"
 	game.wave_intro.active = false

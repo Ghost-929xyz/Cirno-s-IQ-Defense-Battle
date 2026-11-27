@@ -1,4 +1,5 @@
 extends Control
+const Story = preload("res://scripts/data/cirno_story.gd")
 ## Runs in real UI time while Expedition suspends simulation. No pause-state mutation.
 signal wave_started(wave: int)
 signal wave_finished(wave: int)
@@ -40,8 +41,8 @@ func _ready() -> void:
 	subtitle.size = Vector2(900, 30)
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_override("font", preload("res://assets/fonts/unifont.otf"))
-	subtitle.add_theme_font_size_override("font_size", 16)
-	subtitle.add_theme_color_override("font_color", Color("9db7bd"))
+	subtitle.add_theme_font_size_override("font_size", 20)
+	subtitle.add_theme_color_override("font_color", Color("bdd8e2"))
 	subtitle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(subtitle)
 	visible = false
@@ -60,7 +61,7 @@ func start_next() -> void:
 		return
 	current_wave = pending.pop_front()
 	title.text = "第 %02d 波  ·  敌军来袭" % current_wave
-	subtitle.text = "守住营地，迎击最终攻势" if current_wave == 6 else "敌军正从三条路线逼近"
+	subtitle.text = "琪露诺：“%s”" % Story.WAVES[current_wave - 1] if current_wave >= 1 and current_wave <= Story.WAVES.size() else "敌军正从三条路线逼近"
 	title.visible_characters = 0
 	subtitle.modulate.a = 0.0
 	elapsed = 0.0

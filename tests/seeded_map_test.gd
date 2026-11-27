@@ -31,6 +31,7 @@ func run() -> void:
 	Session.requested_map_seed = "20261013"
 	var game = load("res://scenes/expedition.tscn").instantiate()
 	root.add_child(game)
+	game.story_dialogue.finish() # Skip opening for this gameplay fixture.
 	await process_frame
 	game.paused = true
 	check(game.sim.map_seed == "20261013", "Requested seed reaches the game")

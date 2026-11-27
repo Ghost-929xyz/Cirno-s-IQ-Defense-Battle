@@ -149,7 +149,7 @@ static func attach_button_sound_feedback(button: Button) -> void:
 	button.pressed.connect(func() -> void:
 		var manager := _get_ui_sound_manager()
 		if manager != null:
-			manager.call("play_select", button.get_meta("select_sound", null))
+			manager.call("play_select", button.get_meta("select_sound") if button.has_meta("select_sound") else null)
 	)
 
 

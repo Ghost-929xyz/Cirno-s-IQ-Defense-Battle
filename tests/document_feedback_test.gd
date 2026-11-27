@@ -112,6 +112,7 @@ func run() -> void:
 	var game = load("res://scenes/expedition.tscn").instantiate()
 	game.random_map_enabled = false
 	root.add_child(game)
+	game.story_dialogue.finish() # Skip opening for this gameplay fixture.
 	await process_frame
 	game.set_process(false)
 	check(game.card_buttons.size() == 5 and game.confirm_cards_button.disabled, "Five clickable cards are presented with confirmation disabled")

@@ -4,7 +4,16 @@ Godot 4 基地与军团即时战略原型。默认新游戏已按《玩法&机�
 
 ## 运行
 
-使用 Godot 4.5 或更新版本打开 `project.godot`，运行项目。在主菜单点击“新的游戏”，选择存档槽位，确认两张开局牌后直接从地图中央基地开始探索。新入口是 `scenes/expedition.tscn`；已在 Godot 4.7.2 上验证。
+使用 Godot 4.5 或更新版本打开 `project.godot`，运行项目。在主菜单点击“新的游戏”，选择难度、地图种子和存档槽位，开场剧情后确认两张开局牌，从地图中央基地开始探索。新入口是 `scenes/expedition.tscn`；已在 Godot 4.7.2 上验证。主菜单“新手教学”提供独立的 30 步实操训练。
+
+| 难度 | 敌方数值与战斗节奏 |
+| --- | --- |
+| BAKA（新建档默认） | 敌军及野怪生命 60%、攻击 50%，敌方建筑耐久 60%；双方及驻军的攻击间隔为原来的 4 倍 |
+| 困难 | 保留原始生命、攻击和攻击间隔 |
+
+难度随存档保存，读档、失败重开及下一场远征都会保留；没有难度字段的旧存档使用困难。双方知道敌对建筑的位置，但敌军只能在探测范围内锁定我方小兵，离开视野后丢失追踪。普通部队与非基地建筑视野为 8 格，基地 10 格，侦察和狙击兵 11 格；向我方开火的敌人会立即暴露位置 6 秒。
+
+开场、波次短句、冰堡发现、胜败及下一场远征均已接入剧情。点击、空格或回车补全文字并逐句继续，Esc 或右上角按钮跳过当前段；剧情期间暂停战斗。已完成段落随档记录，读档不会重复。完整文案与触发说明见 [流程对话稿](docs/ICE_INCIDENT_STORY_DRAFT.md)；运行 `scenes/previews/story_gallery.tscn` 可独立预览各段。
 
 旧存档仍可从“继续游戏”进入原塔防场景 `scenes/main.tscn`。项目更名后继续使用原存档目录；Windows 下位于 `%APPDATA%/Godot/app_userdata/琪露诺的智商保卫战/`。选择有存档的槽位创建新游戏仍会覆盖该槽位，菜单会显示提示。
 
@@ -16,7 +25,7 @@ Godot 4 基地与军团即时战略原型。默认新游戏已按《玩法&机�
 | --- | --- |
 | 选择部队 | 左键单选或框选；右键友军单选，Shift＋右键追加；A 首次选同类，再按选全部；左侧兵种卡左/右键选同类并定位 |
 | 编队 | Ctrl＋0–9 保存当前选中部队；0–9 选择对应编队（支持小键盘），右键下令只操控该队；双击数字定位，编队随存档保存，阵亡成员召回时剔除 |
-| 移动与攻击 | 右键空地移动，右键敌军或敌方建筑进攻 |
+| 移动与攻击 | 右键空地移动、右键敌军进攻；敌方建筑在第六波清完、护罩解除后可攻击 |
 | 战斗指令 | F 后点击目标执行攻击移动；S 停止并取消队列；D 原地防守，只攻击射程内敌人 |
 | 连续指令与集结 | Shift 追加移动、攻击、占领、驻军或修复指令；选中基地/兵营右键设置集结点，Shift 追加集结路线 |
 | 探索与提示 | 右键已发现资源点占领；I 循环定位空闲部队；小地图红圈提示受袭，Tab 查看资源情报 |
@@ -25,9 +34,11 @@ Godot 4 基地与军团即时战略原型。默认新游戏已按《玩法&机�
 | 寻宝 | 选中单位，右键宝箱 |
 | 训练与科技 | 底部紧凑指挥栏切换招募/建造/科技，可收起/展开；科技所开放骑兵和刺客，进阶兵种按互斥路线研究；悬停查看数值 |
 | BAKA 魔法 | Q 冰冻、W 冰墙、E 冰桥，再点击目标区域 |
-| 其他 | Esc 取消放置/清空选择；P 暂停；Space 提前迎敌；F5 存档 |
+| 其他 | Esc 取消放置/清空选择；P 暂停；Space 提前迎敌，清剿时切换定位据点；F5 存档 |
 
 默认准备 75 秒，共 6 波，之后清剿敌军及敌方建筑；野怪与宝箱是可选探索。只有己方基地及所有建筑都被摧毁才失败；未完工但仍有生命的己方建筑也计入存活。部队全灭后仍可从存活的基地或兵营招募，基地被毁但其他建筑存活时可继续作战。主基地提供 40 容量，额外完工建筑各加 20。训练队列也占容量。选部队后 G 驻军、R 修复，再点击建筑；受损建筑可直接驻军。战场已接入 Tiny Swords 地形、角色动画和建筑贴图；缺少骑乘等专用素材的兵种暂用现有角色加职业字标。
+
+敌方据点、占领的房屋和工地在第六波清完前不可伤害。最后一批场外来袭部队清空后立即解除护罩并播放冰堡发现，无须等剩余倒计时；已进驻建筑的守军留到清剿处理。清剿时持续揭示敌方建筑周围区域，在小地图和全图以金圈标记，剧情结束后自动定位一处据点，Space 可切换目标。存活营地每 35 秒派出少量援军，所有敌方建筑及敌兵清空后才获胜。
 
 ## 瓦片地图与角色
 
@@ -43,7 +54,7 @@ Godot 4 基地与军团即时战略原型。默认新游戏已按《玩法&机�
 
 ## 数据与工程
 
-`resources/rts/units.json` 保存原表全部 20 种兵种及行号；`scripts/data/rts_rules.gd` 集中存放原文未给出的暂定参数。攻速暂按每秒攻击次数。移速现按每秒 1.6–2.8 格执行，覆盖规则见 `rts_rules.gd` 的 `MOVE_SPEEDS`，源表值保留备查。使用以下命令重新导入数值，不会修改源表：
+`resources/rts/units.json` 保存原表全部 20 种兵种及行号；`scripts/data/rts_rules.gd` 集中存放原文未给出的暂定参数。困难攻速按原表每秒攻击次数，BAKA 通过 `attack_interval()` 将间隔延长至 4 倍。移速现按每秒 1.6–2.8 格执行，覆盖规则见 `rts_rules.gd` 的 `MOVE_SPEEDS`，源表值保留备查。使用以下命令重新导入数值，不会修改源表：
 
 ```powershell
 python tools/import_rts_balance.py 'C:/Users/Xuyize/Downloads/数值_初版.xlsx'
@@ -56,12 +67,18 @@ python tools/import_rts_balance.py 'C:/Users/Xuyize/Downloads/数值_初版.xlsx
 ```powershell
 godot --headless --path . --script tests/rts_test.gd
 godot --headless --path . --script tests/tiny_swords_test.gd
+godot --headless --path . --script tests/difficulty_test.gd
+godot --headless --path . --script tests/fog_combat_fairness_test.gd
+godot --headless --path . --script tests/final_wave_cleanup_test.gd
+godot --headless --path . --script tests/story_flow_test.gd
 godot --path . --script tests/rts_visual_test.gd
 ```
 
 规则测试当前结果：`RTS_TEST checks=180 failures=0`，最新反馈检查 `DOCUMENT_FEEDBACK_TEST checks=52 failures=0`，瓦片和动画检查 `TINY_SWORDS_TEST checks=45 failures=0`。真实渲染检查输出 `FEEDBACK_VISUAL_OK`，截图位于被 Git 忽略的 `.tools/`。覆盖开局流程、原表数值、容量、训练、施工修复、驻军火力、狙击、兵种技能、经验、地形寻路、存档往返、完整波次长跑和胜负保留。旧版回归 `BUG_REGRESSION_OK checks=50`，菜单与原有引导检查通过。
 
 旧版回归仍可使用 `tests/bug_regression_test.gd`。本轮尚未完成长期难度与经济平衡调优。
+
+剧情、难度、视野与终局修改已通过 19 组相关回归，可计数断言 1407 项；包含 56 项终局检查，覆盖据点保护、第六波解锁、读档及目标定位。长期平衡和全场通关策略仍需继续验证。
 
 ## 扩展地图与新版指挥栏
 
@@ -74,6 +91,8 @@ godot --path . --script tests/rts_visual_test.gd
 ## Windows Demo
 
 下载 [Windows 64 位免安装 Demo](exports/Icefront-Demo-Windows.zip)，解压后运行 `Icefront-Demo.exe`。操作与存档提示见包内的试玩说明。
+
+此 ZIP 尚未包含最新的剧情、难度、视野与清剿流程改动；体验最新版本请运行当前源码，或按下方命令重新打包。
 
 重新打包：`powershell -ExecutionPolicy Bypass -File tools/build_demo.ps1 -Godot "你的 Godot 可执行文件路径"`。需要安装与引擎版本一致的 Windows 导出模板；脚本使用临时副本移除开发插件，再导出并生成 ZIP。
 

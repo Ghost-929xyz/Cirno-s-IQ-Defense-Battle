@@ -2,6 +2,7 @@ extends Control
 const UI = preload("res://scripts/ui/frost_menu.gd")
 const Saves = preload("res://scripts/autoload/save_manager.gd")
 const Session = preload("res://scripts/autoload/session.gd")
+const Rules = preload("res://scripts/data/rts_rules.gd")
 var game
 var panel: Panel
 
@@ -30,7 +31,7 @@ func show_page(page := "pause") -> void:
 	if page in ["save", "load"]:
 		show_slots(page)
 		return
-	reset_panel("远征暂停", "ICE FRONTLINE  /  指挥档案")
+	reset_panel("远征暂停", "%s  /  指挥档案" % Rules.difficulty_name(game.sim.difficulty))
 	UI.label(panel, "第 %d 波   ·   金币 %d   ·   木材 %d   ·   部队 %d" % [game.sim.wave, game.sim.gold, game.sim.wood, game.sim.living(0).size()], Vector2(36,124), Vector2(610,30), 18)
 	UI.button(panel,"继续远征",Vector2(36,176),Vector2(608,54),game.close_game_menu)
 	var save := UI.button(panel,"保存进度",Vector2(36,244),Vector2(296,54),show_page.bind("save"))
@@ -56,7 +57,7 @@ func show_slots(mode: String) -> void:
 			var y := 126.0 + slot * 100
 			var text := "档案 %02d    ·    空槽位" % (slot + 1)
 			if not summary.is_empty():
-				text = "档案 %02d    ·    第 %d 波    ·    金币 %d\n%s" % [slot+1,summary.wave,summary.frost,str(summary.saved_at).replace("T","  ")]
+				text = "档案 %02d · %s · 第 %d 波 · 金币 %d\n%s" % [slot+1,Rules.difficulty_name(summary.difficulty),summary.wave,summary.frost,str(summary.saved_at).replace("T","  ")]
 			var action := UI.button(panel,text,Vector2(36,y),Vector2(608,82),choose_slot.bind(mode,slot))
 			action.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			action.disabled = mode == "load" and (summary.is_empty() or summary.get("mode") != "rts")

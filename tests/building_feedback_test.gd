@@ -27,6 +27,7 @@ func capture(path: String) -> void:
 func run() -> void:
 	var game = load("res://scenes/expedition.tscn").instantiate()
 	root.add_child(game)
+	game.story_dialogue.finish() # Skip opening for this gameplay fixture.
 	await process_frame
 	game.set_process(false)
 	game.pick_card("mana")

@@ -130,12 +130,12 @@ func run() -> void:
 	s.phase = "defense"
 	s.timer = 0
 	s.step(0.05)
-	check(s.phase == "cleanup" and s.living(1).size() == 2 and s.living(1).all(func(u): return u.kind == "swordsman"), "Final wave gives way to small basic raids")
+	check(s.phase == "cleanup" and s.living(1).is_empty(), "Clearing the final wave starts cleanup without an immediate extra raid")
 	s.start_wave()
 	check(s.wave == Rules.WAVE_COUNT, "Main assault never exceeds finite wave count")
 	s.timer = 0
 	s.step(0.05)
-	check(s.living(1).size() == 4, "Each surviving camp sends one weak troop per interval")
+	check(s.living(1).size() == 2 and s.living(1).all(func(u): return u.kind == "swordsman"), "Each surviving camp sends one weak troop per cleanup interval")
 	var camp: Dictionary = s.buildings.filter(func(b): return b.team == 1)[0]
 	s.hit(s.living(0)[0], camp, 100000, false)
 	var count_before := s.living(1).size()
@@ -150,10 +150,11 @@ func run() -> void:
 	foe = s.add_unit("swordsman", 1, Vector2(72, 25))
 	var pos_before: Vector2 = s.point(foe)
 	s.step_unit(foe, 1)
-	check(s.point(foe) != pos_before and foe.raid_target == s.units[0].id, "Raid pursues distant surviving troops without buildings")
+	check(s.point(foe) != pos_before and foe.raid_target == -1, "Raid patrols without tracking distant surviving troops through fog")
 	s.buildings.clear()
 	var island_target: Dictionary = s.add_unit("archer", 0, Vector2(54, 25))
 	s.set_point(foe, Vector2(50, 25))
+	s.set_point(s.units[0], Vector2(44, 25))
 	foe.raid_clock = 0
 	check(s.raid_target(foe, false).id == s.units[0].id, "Strategic pursuit skips an inaccessible island target")
 	check(s.cast("bridge", Vector2(51, 25)) and s.raid_target(foe, false).id == island_target.id, "New ice bridge invalidates cached raid target")
@@ -233,6 +234,7 @@ func run() -> void:
 	# UI exposes damaged-building garrison and repair as separate orders.
 	var game = load("res://scenes/expedition.tscn").instantiate()
 	root.add_child(game)
+	game.story_dialogue.finish() # Skip opening for this gameplay fixture.
 	await process_frame
 	game.pick_card("supplies")
 	game.pick_card("mana")

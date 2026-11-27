@@ -199,7 +199,10 @@ func run() -> void:
 		ally.hp = 1000000000.0
 		ally.max_hp = 1000000000.0
 	for i in 2100: s.step(0.2)
-	check(s.wave == Rules.WAVE_COUNT and s.phase == "cleanup", "Full timed campaign reaches cleanup")
+	check(s.wave == Rules.WAVE_COUNT and (s.phase == "cleanup" or (s.phase == "defense" and not s.field_assaults().is_empty())), "Timed campaign stops at six waves and waits for living assault troops")
+	if s.phase == "defense":
+		for unit in s.field_assaults(): unit.hp = 0.0
+		s.step(0.05)
 	var restored_campaign = Sim.new()
 	check(restored_campaign.restore(JSON.parse_string(JSON.stringify(s.snapshot()))), "Full battle state can be restored")
 	for i in 20: restored_campaign.step(0.05)
@@ -210,6 +213,7 @@ func run() -> void:
 	check(restored_campaign.gold == finished_gold, "Finished state stops economy and combat")
 	var scene = load("res://scenes/expedition.tscn").instantiate()
 	root.add_child(scene)
+	scene.story_dialogue.finish() # Skip opening for this gameplay fixture.
 	await process_frame
 	check(scene.train_buttons.size() == 20, "Scene creates all unit controls")
 	scene.pick_card("supplies")

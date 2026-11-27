@@ -13,6 +13,7 @@ static var pending_load_slot := -1
 
 ## Empty means a fresh random map; decimal seeds reproduce the same terrain.
 static var requested_map_seed := ""
+static var requested_difficulty := "hard"
 
 static func valid_map_seed(value: String) -> bool:
 	var text := value.strip_edges()

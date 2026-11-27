@@ -27,6 +27,9 @@ var tier := 1
 var unlocked_units: Array = ["swordsman", "archer"]
 var wave := 0
 var campaign := 1
+var difficulty := "hard"
+var story_seen: Dictionary = {}
+var pending_story := ""
 var timer := Rules.PREP_SECONDS
 var elapsed := 0.0
 var next_id := 1
@@ -88,6 +91,8 @@ var explored_cells: Dictionary = {}
 var visible_cells: Dictionary = {}
 var visibility_revision := 0
 var attack_alerts: Array = []
+var attack_reveals: Array = []
+const RAID_PATROL := [Battlefield.CENTRAL_BASE, Vector2(20, 25), Vector2(60, 25), Vector2(40, 10), Vector2(40, 40)]
 var control_groups: Dictionary = {}
 const RESOURCE_NAMES := {"gold_mine": "金矿", "mana_spring": "魔力泉", "vision_tower": "灵视塔"}
 const TORCH_OFFSETS := [Vector2(-4, -3), Vector2(4, -3), Vector2(-4, 3), Vector2(4, 3)]
@@ -297,12 +302,29 @@ func update_visibility() -> void:
 	for u in living(0):
 		if u.home == -1: reveal_circle(point(u), Rules.sight_radius(u.kind))
 	for b in buildings:
-		if b.team == 0 and b.hp > 0 and b.kind != "base": reveal_circle(point(b), 4.0)
+		if b.team == 0 and b.hp > 0: reveal_circle(point(b), 10.0 if b.kind == "base" else 8.0)
 	for site in resource_sites:
 		if site.team == 0: reveal_circle(point(site), 5.0)
+	if phase == "cleanup":
+		for building in cleanup_targets(): reveal_circle(point(building), 4.0)
+	attack_reveals = attack_reveals.filter(func(mark): return float(mark.until) > elapsed)
+	for mark in attack_reveals: reveal_circle(point(mark), 2.5)
 	for key in visible_cells: explored_cells[key] = true
 	for site in resource_sites:
 		if is_visible(point(site)): site.discovered = true
+	visibility_revision += 1
+
+func reveal_attacker(attacker: Dictionary) -> void:
+	var existing := attack_reveals.filter(func(mark): return int(mark.id) == int(attacker.id))
+	if existing.is_empty():
+		attack_reveals.append({"id": attacker.id, "x": attacker.x, "y": attacker.y, "until": elapsed + 6.0})
+	else:
+		existing[0].x = attacker.x
+		existing[0].y = attacker.y
+		existing[0].until = elapsed + 6.0
+	# The shot must be visible immediately, including between simulation ticks.
+	reveal_circle(point(attacker), 2.5)
+	for key in visible_cells: explored_cells[key] = true
 	visibility_revision += 1
 
 func resource_known(site: Dictionary) -> bool:
@@ -372,10 +394,15 @@ func allocate_id() -> int:
 	next_id += 1
 	return value
 
+func difficulty_multiplier(stat: String, team: int) -> float:
+	if team not in [1, 2]: return 1.0
+	return float(Rules.DIFFICULTIES[Rules.normalize_difficulty(difficulty)][stat])
+
 func add_building(kind: String, team: int, pos: Vector2, complete := true) -> Dictionary:
 	var rule: Dictionary = Rules.BUILDINGS[kind]
+	var hp := float(rule.hp) * difficulty_multiplier("enemy_hp", team)
 	var b := {"id": allocate_id(), "kind": kind, "team": team, "x": pos.x, "y": pos.y,
-		"hp": float(rule.hp) if complete else 1.0, "max_hp": float(rule.hp),
+		"hp": hp if complete else 1.0, "max_hp": hp,
 		"complete": complete, "queue": [], "train": 0.0, "cooldown": 0.0, "rally": []}
 	buildings.append(b)
 	rebuild_navigation()
@@ -386,9 +413,10 @@ func add_unit(kind: String, team: int, pos: Vector2) -> Dictionary:
 	pos = free_unit_position(pos, kind)
 	if not pos.is_finite(): return {}
 	var d: Dictionary = catalog[kind]
-	var hp := float(d.hp) * (1.15 if team == 0 and cards.has("vitality") else 1.0)
+	var hp := float(d.hp) * (1.15 if team == 0 and cards.has("vitality") else 1.0) * difficulty_multiplier("enemy_hp", team)
 	var u := {"id": allocate_id(), "kind": kind, "team": team, "x": pos.x, "y": pos.y,
-		"hp": hp, "max_hp": hp, "attack": float(d.attack), "rank": 0, "kill_value": 0.0,
+		"hp": hp, "max_hp": hp, "attack": float(d.attack) * difficulty_multiplier("enemy_attack", team), "rank": 0, "kill_value": 0.0,
+		"assault_wave": 0,
 		"spawn_x": pos.x, "spawn_y": pos.y,
 		"home": -1, "order": "idle", "target": -1, "goal_x": pos.x, "goal_y": pos.y,
 		"cooldown": 0.0, "special": 0.0, "frozen": 0.0, "slow_time": 0.0, "slow": 0.0,
@@ -595,6 +623,9 @@ func step_woodwork(u: Dictionary, delta: float) -> void:
 
 func command(ids: Array, order: String, pos: Vector2, target := -1, append := false) -> void:
 	if not active(): return
+	if order == "attack" and building_protected(entity(target)):
+		message = "敌方据点有冰霜护罩，清完第六波来袭部队后才能攻击。"
+		return
 	var index := 0
 	var reserved: Array = []
 	for id in ids:
@@ -628,7 +659,11 @@ func garrison(u: Dictionary, b: Dictionary) -> bool:
 	# The source explicitly limits garrisoning to initial troop types.
 	if u.kind not in ["swordsman", "archer"]: return false
 	if occupants(int(b.id)).size() >= int(Rules.BUILDINGS[b.kind].beds): return false
-	b.team = u.team
+	if b.team != u.team:
+		var health_scale := difficulty_multiplier("enemy_hp", int(u.team)) / difficulty_multiplier("enemy_hp", int(b.team))
+		b.hp *= health_scale
+		b.max_hp *= health_scale
+		b.team = u.team
 	u.home = b.id
 	u.order = "idle"
 	set_point(u, point(b))
@@ -843,14 +878,12 @@ func step(delta: float) -> void:
 	elapsed += delta
 	update_visibility()
 	attack_alerts = attack_alerts.filter(func(alert): return float(alert.until) > elapsed)
-	timer -= delta
+	timer = maxf(0.0, timer - delta)
 	if timer <= 0:
 		if wave < Rules.WAVE_COUNT: start_wave()
-		else:
-			phase = "cleanup"
+		elif phase == "cleanup":
 			timer = Rules.WEAK_RAID_SECONDS
 			spawn_weak_raid()
-			message = "清剿阶段：摧毁敌方据点并消灭敌军；野怪与宝箱可按需探索。"
 	var expired := false
 	for wall in walls: wall.ttl -= delta
 	for i in range(walls.size() - 1, -1, -1):
@@ -904,7 +937,7 @@ func step_building(b: Dictionary, delta: float) -> void:
 		if target.hp <= 0: target = nearest_target(b, 5.0, false)
 		if target.is_empty(): break
 		hit(ranged[i], target, float(ranged[i].attack), true)
-	b.cooldown = 1.0 / float(catalog.archer.attack_speed)
+	b.cooldown = Rules.attack_interval(float(catalog.archer.attack_speed), difficulty)
 
 func step_unit(u: Dictionary, delta: float) -> void:
 	var d: Dictionary = catalog[u.kind]
@@ -990,7 +1023,7 @@ func step_unit(u: Dictionary, delta: float) -> void:
 	var target: Dictionary = {}
 	if u.order == "attack":
 		target = entity(int(u.target))
-		if target.is_empty() or not target.has("hp") or target.hp <= 0 or not hostile(int(u.team), int(target.team)) or (u.team == 0 and not is_visible(point(target))) or (target.has("home") and target.home != -1 and not sniper):
+		if target.is_empty() or not target.has("hp") or target.hp <= 0 or not hostile(int(u.team), int(target.team)) or (u.team == 0 and not is_visible(point(target))) or (u.team == 1 and not raid_visible(u, target)) or (target.has("home") and target.home != -1 and not sniper):
 			finish_order(u)
 			return
 		elif sniper and target.has("complete"):
@@ -998,10 +1031,18 @@ func step_unit(u: Dictionary, delta: float) -> void:
 			if not defenders.is_empty(): target = defenders[0]
 	var stationary: bool = u.order in ["hold", "stop"]
 	var stationary_reach := float(d.range) if d.ranged else maxf(float(d.range), Rules.body_radius(u.kind) + 0.70 + 0.12)
-	var search_radius := stationary_reach if stationary else (6.0 if u.team == 0 else (10.0 if u.team != 2 else 4.0))
+	var search_radius := stationary_reach if stationary else (4.0 if u.team == 2 else Rules.sight_radius(u.kind))
 	if target.is_empty() and (u.team != 0 or stationary): target = nearest_target(u, search_radius, sniper)
 	if target.is_empty() and u.team == 1: target = raid_target(u, sniper)
 	if target.is_empty():
+		if u.team == 1 and not stationary:
+			# March toward a fixed objective and patrol, without tracking hidden
+			# units or buildings elsewhere on the map.
+			var waypoint := int(u.get("raid_waypoint", 0)) % RAID_PATROL.size()
+			if point(u).distance_to(RAID_PATROL[waypoint]) < 2.0: waypoint = (waypoint + 1) % RAID_PATROL.size()
+			u["raid_waypoint"] = waypoint
+			move_unit(u, RAID_PATROL[waypoint], delta)
+			return
 		if u.order == "attack_move":
 			var destination := movement_destination(u)
 			if not destination.is_finite() or point(u).distance_to(destination) < 0.08: finish_order(u)
@@ -1032,7 +1073,7 @@ func step_engagement(u: Dictionary, target: Dictionary, delta: float, stationary
 	elif u.cooldown <= 0:
 		hit(u, target, float(u.attack), bool(d.ranged))
 		var slow_factor := 1.0 - float(u.slow) if u.slow_time > 0 else 1.0
-		u.cooldown = 1.0 / (float(d.attack_speed) * slow_factor)
+		u.cooldown = Rules.attack_interval(float(d.attack_speed) * slow_factor, difficulty)
 
 func clear_automatic_target(u: Dictionary) -> void:
 	u["auto_target"] = -1
@@ -1042,6 +1083,7 @@ func clear_automatic_target(u: Dictionary) -> void:
 
 func automatic_target_visible(u: Dictionary, target: Dictionary) -> bool:
 	if target.is_empty() or target.hp <= 0 or not hostile(int(u.team), int(target.team)): return false
+	if building_protected(target): return false
 	if not is_visible(point(target)): return false
 	if target.has("home") and target.home != -1 and u.kind not in ["sniper", "sniper_plus"]: return false
 	var radius := Rules.sight_radius(u.kind)
@@ -1102,16 +1144,21 @@ func raid_target(source: Dictionary, sniper: bool) -> Dictionary:
 	return {}
 
 func raid_visible(source: Dictionary, target: Dictionary) -> bool:
-	if catalog[source.kind].ranged and target.kind in ["hermit", "hermit_dodge", "hermit_blink"]:
-		return point(source).distance_to(point(target)) <= 10.0 * 0.6
-	return true
+	# Enemy commanders know where structures stand, but must locally detect troops.
+	if target.has("complete"): return true
+	var radius := 8.0 if source.has("complete") else Rules.sight_radius(source.kind)
+	var ranged: bool = source.has("complete") or catalog[source.kind].ranged
+	if ranged and target.kind in ["hermit", "hermit_dodge", "hermit_blink"]: radius *= 0.6
+	return target_distance(point(source), target) <= radius
 
 func nearest_target(source: Dictionary, radius: float, sniper: bool, buildings_only := false) -> Dictionary:
 	var best: Dictionary = {}
 	var distance := radius
 	for target in units + buildings:
 		if target.hp <= 0 or not hostile(int(source.team), int(target.team)): continue
+		if building_protected(target): continue
 		if source.team == 0 and not is_visible(point(target)): continue
+		if source.team != 0 and not raid_visible(source, target): continue
 		if buildings_only and target.has("home"): continue
 		if target.has("home") and target.home != -1 and not sniper: continue
 		var current := target_distance(point(source), target)
@@ -1394,9 +1441,14 @@ func move_unit(u: Dictionary, destination: Vector2, delta: float) -> void:
 
 func hit(attacker: Dictionary, target: Dictionary, amount: float, ranged: bool) -> void:
 	if attacker.hp <= 0 or target.hp <= 0 or not hostile(int(attacker.team), int(target.team)): return
+	if building_protected(target):
+		if attacker.team == 0: message = "冰霜护罩尚未解除，先守完六波进攻。"
+		return
 	var d: Dictionary = catalog[attacker.kind]
 	if target.has("home"):
 		if target.home != -1 and attacker.kind not in ["sniper", "sniper_plus"]: return
+	if target.team == 0: reveal_attacker(attacker)
+	if target.has("home"):
 		if ranged:
 			var defense: Dictionary = catalog[target.kind]
 			if attacker.kind in ["archer", "ice_archer", "ice_archer_plus"] and rng.randf() < float(defense.dodge): return
@@ -1452,13 +1504,29 @@ func open_chest(chest: Dictionary, unit: Dictionary) -> void:
 	for ally in living(0): ally.hp = minf(ally.max_hp, ally.hp + ally.max_hp * 0.25)
 	message = "宝箱：金币、25 BAKA、探索者战功晋升、全军恢复 25% 生命。"
 
+func building_protected(building: Dictionary) -> bool:
+	return building.has("complete") and int(building.get("team", -1)) == 1 and phase not in ["cleanup", "victory"]
+
+func cleanup_targets() -> Array:
+	return buildings.filter(func(building): return building.team == 1 and building.hp > 0)
+
+func field_assaults() -> Array:
+	# Occupants and camp guards are cleared with their buildings after the shield
+	# falls. Counting them here would lock a protected occupied house forever.
+	return units.filter(func(unit): return unit.team == 1 and unit.hp > 0 and unit.home == -1 and int(unit.get("assault_wave", 0)) > 0)
+
 func check_outcome() -> void:
 	if not active(): return
 	if not buildings.any(func(b): return b.team == 0 and b.hp > 0):
 		phase = "defeat"
 		message = "己方基地及所有建筑均已被摧毁，远征失败。"
 		return
-	if phase == "cleanup" and living(1).is_empty() and buildings.filter(func(b): return b.team == 1 and b.hp > 0).is_empty():
+	if phase == "defense" and wave >= Rules.WAVE_COUNT and field_assaults().is_empty():
+		phase = "cleanup"
+		timer = Rules.WEAK_RAID_SECONDS
+		message = "六波已守住！护罩解除，敌方建筑已标记；按 Space 定位据点，摧毁据点并消灭残敌。"
+		update_visibility()
+	if phase == "cleanup" and living(1).is_empty() and cleanup_targets().is_empty():
 		phase = "victory"
 		message = "战斗胜利！建筑与部队已保留，可继续下一场远征。"
 
@@ -1500,10 +1568,13 @@ func snapshot() -> Dictionary:
 		"map_seed": map_seed, "map_generator_version": 2, "exploration_version": 1,
 		"resource_sites": resource_sites.duplicate(true), "explored_cells": explored_cells.keys(), "control_groups": control_groups.duplicate(true),
 		"wood": wood, "tree_sites": tree_sites.duplicate(true), "campfires": campfires.duplicate(true),
+		"story_seen": story_seen.duplicate(true), "pending_story": pending_story,
+		"difficulty": Rules.normalize_difficulty(difficulty),
 		"rng_state": str(rng.state), "rng_seed": str(rng.seed)}
 
 func restore(data: Dictionary) -> bool:
 	audio_events.clear()
+	attack_reveals.clear()
 	if data.get("mode") != "rts" or int(data.get("rts_version", 0)) != 1: return false
 	var saved_seed := str(data.get("map_seed", ""))
 	if not saved_seed.is_empty():
@@ -1526,6 +1597,9 @@ func restore(data: Dictionary) -> bool:
 	for key in ["phase", "gold", "baka", "tech", "tier", "wave", "campaign", "timer", "elapsed", "next_id", "cards", "units", "buildings", "chests", "walls", "bridges"]:
 		set(key, data[key].duplicate(true) if data[key] is Array or data[key] is Dictionary else data[key])
 	resource_sites = data.get("resource_sites", []).duplicate(true)
+	difficulty = Rules.normalize_difficulty(str(data.get("difficulty", "hard")))
+	story_seen = data.get("story_seen", {}).duplicate(true) if data.get("story_seen", {}) is Dictionary else {}
+	pending_story = str(data.get("pending_story", ""))
 	wood = maxi(0, int(data.get("wood", 0)))
 	tree_sites = data.get("tree_sites", tree_sites).duplicate(true)
 	campfires = data.get("campfires", []).duplicate(true)
@@ -1551,9 +1625,9 @@ func restore(data: Dictionary) -> bool:
 		if int(data.get("feedback_version", 0)) < 1:
 			var ratio := float(u.hp) / maxf(1, float(u.max_hp))
 			u.kill_value += int(u.rank) * float(catalog[u.kind].cost) * 3
-			u.max_hp = float(catalog[u.kind].hp) * (1.15 if u.team == 0 and cards.has("vitality") else 1.0) * (1.2 if u.rank == 2 else 1.0)
+			u.max_hp = float(catalog[u.kind].hp) * (1.15 if u.team == 0 and cards.has("vitality") else 1.0) * (1.2 if u.rank == 2 else 1.0) * difficulty_multiplier("enemy_hp", int(u.team))
 			u.hp = ratio * u.max_hp
-			u.attack = float(catalog[u.kind].attack) * (1.2 if u.rank >= 1 else 1.0)
+			u.attack = float(catalog[u.kind].attack) * (1.2 if u.rank >= 1 else 1.0) * difficulty_multiplier("enemy_attack", int(u.team))
 		if not u.has("assault_wave"): u.assault_wave = wave if u.team == 1 and u.home == -1 else 0
 		u.path = []
 		u.path_revision = -1

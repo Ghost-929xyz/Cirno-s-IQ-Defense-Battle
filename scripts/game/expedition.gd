@@ -4,6 +4,7 @@ const Simulation = preload("res://scripts/game/rts_simulation.gd")
 const Rules = preload("res://scripts/data/rts_rules.gd")
 const Session = preload("res://scripts/autoload/session.gd")
 const Saves = preload("res://scripts/autoload/save_manager.gd")
+const Story = preload("res://scripts/data/cirno_story.gd")
 const FONT = preload("res://assets/fonts/unifont.otf")
 const Art = preload("res://scripts/data/tiny_swords_art.gd")
 const ResourceArt = preload("res://scripts/effects/resource_art.gd")
@@ -83,6 +84,10 @@ var dock_toggle: Button
 var tactical_overlay: Control
 var tactical_map: Control
 var wave_intro: Control
+var story_dialogue: Control
+var active_story := ""
+var cleanup_focus_id := -1
+var cleanup_focus_campaign := 0
 var last_wave_seen := 0
 var wave_campaign := 1
 var objective: Label
@@ -107,10 +112,12 @@ func _ready() -> void:
 		Session.pending_load_slot = -1
 		if not sim.restore(Saves.read_slot(slot)):
 			sim.message = "存档不属于新版远征，未覆盖原文件。请返回菜单选择新的游戏。"
-	elif random_map_enabled:
-		var requested := Session.requested_map_seed
-		var seed_value := randi_range(0, 2147483647) if requested.is_empty() else int(requested)
-		sim.generate_map(seed_value)
+	else:
+		sim.difficulty = Rules.normalize_difficulty(new_game_difficulty())
+		if random_map_enabled:
+			var requested := Session.requested_map_seed
+			var seed_value := randi_range(0, 2147483647) if requested.is_empty() else int(requested)
+			sim.generate_map(seed_value)
 	if not sim.generated_layout.is_empty(): tile_map.paint_generated(sim.generated_layout)
 	control_groups = sim.control_groups
 	fog = Node2D.new()
@@ -149,6 +156,9 @@ func _ready() -> void:
 	var audio := get_node_or_null("/root/GameAudio")
 	if audio != null: audio.bind_game(self)
 
+func new_game_difficulty() -> String:
+	return Session.requested_difficulty
+
 func _exit_tree() -> void:
 	var audio := get_node_or_null("/root/GameAudio")
 	if audio != null: audio.leave_game(self)
@@ -165,10 +175,11 @@ func _process(delta: float) -> void:
 	if not simulation_blocked():
 		accumulator += minf(delta, 0.2)
 		while accumulator >= 0.05:
+			var step_phase: String = sim.phase
 			sim.step(0.05)
 			accumulator -= 0.05
 			observe_waves()
-			if wave_intro.active:
+			if wave_intro.active or sim.phase != step_phase:
 				accumulator = 0
 				break
 	if sim.phase != last_phase:
@@ -431,6 +442,12 @@ func build_ui() -> void:
 	wave_intro = Control.new()
 	wave_intro.set_script(preload("res://scripts/ui/rts_wave_intro.gd"))
 	intro_layer.add_child(wave_intro)
+	var story_layer := CanvasLayer.new()
+	story_layer.layer = 60
+	add_child(story_layer)
+	story_dialogue = preload("res://scripts/ui/rts_story_dialogue.gd").new()
+	story_layer.add_child(story_dialogue)
+	story_dialogue.finished.connect(finish_story)
 
 func icon_button_at(parent: Node, kind: String, pos: Vector2, action: Callable, hint: String) -> Button:
 	var button := Button.new()
@@ -614,7 +631,7 @@ func build_tactical_overlay() -> void:
 	tactical_overlay.visible = false
 
 func toggle_overview() -> void:
-	if wave_intro.active: return
+	if wave_intro.active or story_dialogue.active: return
 	update_dock_layout()
 	dragging = false
 	panning = false
@@ -622,12 +639,27 @@ func toggle_overview() -> void:
 	tactical_overlay.visible = not tactical_overlay.visible
 
 func simulation_blocked() -> bool:
-	return paused or is_instance_valid(game_menu) or tactical_overlay.visible or wave_intro.active
+	return paused or is_instance_valid(game_menu) or tactical_overlay.visible or wave_intro.active or story_dialogue.active
 
 func advance_wave() -> void:
 	if simulation_blocked(): return
+	if sim.phase == "cleanup":
+		focus_cleanup_target()
+		return
 	sim.start_wave()
 	observe_waves()
+
+func focus_cleanup_target() -> void:
+	var targets: Array = sim.cleanup_targets()
+	if targets.is_empty(): return
+	var current := -1
+	for index in targets.size():
+		if int(targets[index].id) == cleanup_focus_id: current = index
+	var target: Dictionary = targets[(current + 1) % targets.size()]
+	cleanup_focus_id = int(target.id)
+	cleanup_focus_campaign = sim.campaign
+	zoom = maxf(zoom, CELL)
+	center_camera(sim.point(target))
 
 func observe_waves() -> void:
 	if sim.campaign != wave_campaign:
@@ -692,11 +724,14 @@ func refresh_ui() -> void:
 	resource_labels.tech.text = "就绪" if sim.has_academy() else "未建"
 	resource_labels.tier.text = str(sim.unlocked_units.size() - 2)
 	var phase_names := {"cards": "开局选牌", "base": "选择基地", "prep": "部署探索", "defense": "抵御进攻", "cleanup": "清剿敌军", "victory": "远征胜利", "defeat": "远征失败"}
-	objective.text = "远征 %02d   /   %s   /   波次 %d/%d   /   %.0f 秒" % [sim.campaign, phase_names[sim.phase], sim.wave, Rules.WAVE_COUNT, maxf(0, sim.timer)]
-	if sim.phase == "cleanup": objective.text = "清剿据点   /   敌军 %d   /   敌方建筑 %d   /   野怪为可选探索" % [sim.living(1).size(), sim.buildings.filter(func(b): return b.team == 1 and b.hp > 0).size()]
+	objective.text = "远征 %02d · %s   /   %s   /   波次 %d/%d   /   %.0f 秒" % [sim.campaign, Rules.difficulty_name(sim.difficulty), phase_names[sim.phase], sim.wave, Rules.WAVE_COUNT, maxf(0, sim.timer)]
+	if sim.phase == "defense" and sim.wave >= Rules.WAVE_COUNT:
+		objective.text = "最后一波  /  来袭部队 %d  /  清完解除据点护罩" % sim.field_assaults().size()
+	if sim.phase == "cleanup": objective.text = "护罩已解除  /  敌军 %d  /  据点 %d  /  Space 定位金色标记" % [sim.living(1).size(), sim.cleanup_targets().size()]
 	status.text = ("已暂停  |  " if paused else "") + sim.message
 	pause_button.icon_name = "play" if paused else "pause"
-	wave_button.disabled = simulation_blocked() or not sim.active() or sim.wave >= Rules.WAVE_COUNT
+	wave_button.text = "定位据点  Space" if sim.phase == "cleanup" else "迎敌  Space"
+	wave_button.disabled = simulation_blocked() or not sim.active() or (sim.cleanup_targets().is_empty() if sim.phase == "cleanup" else sim.wave >= Rules.WAVE_COUNT)
 	for kind in train_buttons:
 		var d: Dictionary = sim.catalog[kind]
 		train_buttons[kind].disabled = simulation_blocked() or not sim.active() or sim.gold < d.cost or not sim.unit_unlocked(kind) or sim.used_capacity() + d.capacity > sim.capacity()
@@ -722,6 +757,7 @@ func refresh_ui() -> void:
 	var b: Dictionary = sim.entity(selected_building)
 	if not b.is_empty() and b.has("complete"):
 		details.text = "%s · %.0f/%.0f HP · 驻军 %d/%d · %s\n训练队列 %d · 选部队后 G 驻军 / R 修复" % [Rules.BUILDINGS[b.kind].name, b.hp, b.max_hp, sim.occupants(selected_building).size(), Rules.BUILDINGS[b.kind].beds, "完工" if b.complete else "建造中", b.queue.size()]
+		if sim.building_protected(b): details.text = "%s · 冰霜护罩\n清完第六波来袭部队后解除，当前不可伤害。" % Rules.BUILDINGS[b.kind].name
 	elif selected.size() == 1:
 		var u: Dictionary = sim.entity(int(selected[0]))
 		if not u.is_empty():
@@ -736,7 +772,21 @@ func refresh_ui() -> void:
 			details.text = "火堆 · %s\n消耗 20 木材，点燃后照亮周边迷雾。" % ("已点燃" if prop.complete else "生火中；选中部队右键继续")
 
 func show_phase_overlay() -> void:
-	if is_instance_valid(overlay): overlay.queue_free()
+	if story_dialogue.active:
+		if story_allowed(active_story): return
+		story_dialogue.cancel()
+		active_story = ""
+		sim.pending_story = ""
+		layer.show()
+	if is_instance_valid(overlay):
+		overlay.hide()
+		overlay.queue_free()
+	overlay = null
+	var episode := required_story()
+	if not episode.is_empty():
+		start_story(episode)
+		return
+	if sim.phase == "cleanup" and cleanup_focus_campaign != sim.campaign: focus_cleanup_target()
 	if sim.phase == "cards":
 		overlay = panel_at(Vector2(250, 80), Vector2(680, 444))
 		label_at(overlay, "远征准备  ·  手动选牌", Vector2(26, 16), Vector2(620, 32), 26)
@@ -753,12 +803,74 @@ func show_phase_overlay() -> void:
 		label_at(overlay, "远征胜利" if sim.phase == "victory" else "远征失败", Vector2(28, 22), Vector2(444, 40), 30)
 		label_at(overlay, "部队 %d  ·  建筑 %d  ·  金币 %d" % [sim.living(0).size(), sim.buildings.filter(func(b): return b.team == 0).size(), sim.gold], Vector2(28, 76), Vector2(444, 26), 18)
 		if sim.phase == "victory":
-			button_at(overlay, "保留军团 · 下一场远征", Vector2(28, 125), Vector2(270, 45), func(): sim.next_battle())
+			button_at(overlay, "保留军团 · 下一场远征", Vector2(28, 125), Vector2(270, 45), start_next_battle)
 		else:
 			button_at(overlay, "重新开始", Vector2(28, 125), Vector2(270, 45), func():
 				Session.pending_load_slot = -1
+				Session.requested_difficulty = sim.difficulty
 				get_tree().reload_current_scene())
 		button_at(overlay, "返回菜单", Vector2(314, 125), Vector2(155, 45), return_menu)
+
+func story_allowed(episode: String) -> bool:
+	match episode:
+		"opening": return sim.phase == "cards" and sim.campaign == 1
+		"cleanup": return sim.phase == "cleanup"
+		"victory": return sim.phase == "victory"
+		"defeat": return sim.phase == "defeat"
+		"next_battle": return sim.phase == "prep" and sim.wave == 0
+	return false
+
+func required_story() -> String:
+	if Story.EPISODES.has(sim.pending_story) and story_allowed(sim.pending_story) and int(sim.story_seen.get(sim.pending_story, 0)) != sim.campaign:
+		return sim.pending_story
+	sim.pending_story = ""
+	var episode := ""
+	match sim.phase:
+		"cards":
+			if sim.campaign == 1: episode = "opening"
+		"cleanup": episode = "cleanup"
+		"victory":
+			# Legacy saves may already have destroyed every camp. Do not invent a
+			# new pursuit scene after those saves have actually won.
+			episode = "victory"
+		"defeat": episode = "defeat"
+	if not episode.is_empty() and int(sim.story_seen.get(episode, 0)) != sim.campaign: return episode
+	return ""
+
+func start_story(episode: String) -> void:
+	var data: Dictionary = Story.EPISODES[episode]
+	active_story = episode
+	sim.pending_story = episode
+	mode = "select"
+	dragging = false
+	panning = false
+	zoom_animating = false
+	zoom_target = zoom
+	tactical_overlay.hide()
+	close_game_menu()
+	layer.hide()
+	accumulator = 0.0
+	story_dialogue.start(data.pages, data.title, data["continue"])
+	save_progress(false)
+
+func finish_story() -> void:
+	if active_story.is_empty(): return
+	sim.story_seen[active_story] = sim.campaign
+	sim.pending_story = ""
+	active_story = ""
+	layer.show()
+	accumulator = 0.0
+	show_phase_overlay()
+	refresh_ui()
+	save_progress(false)
+
+func start_next_battle() -> void:
+	if story_dialogue.active or not sim.next_battle(): return
+	sim.pending_story = "next_battle"
+	last_phase = sim.phase
+	observe_waves()
+	show_phase_overlay()
+	refresh_ui()
 
 func pick_card(id: String) -> void:
 	if sim.phase != "cards" or not card_buttons.has(id) or sim.cards.has(id): return
@@ -826,6 +938,7 @@ func evacuate_selected() -> void:
 	if not b.is_empty() and b.team == 0: sim.evacuate(selected_building)
 
 func toggle_pause() -> void:
+	if story_dialogue.active: return
 	paused = not paused
 	refresh_ui()
 
@@ -853,6 +966,9 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_MOUSE_EXIT: building_cursor = Vector2(-1, -1)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if story_dialogue.active:
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(game_menu):
 		if event is InputEventKey and event.pressed and event.keycode in [KEY_ESCAPE, KEY_P]: close_game_menu()
 		get_viewport().set_input_as_handled()
@@ -1233,6 +1349,8 @@ func draw_building(canvas: Node2D, b: Dictionary) -> void:
 	if not b.complete: text = "建造 %.0f%%" % (b.hp / b.max_hp * 100)
 	var count := sim.occupants(int(b.id)).size()
 	if count > 0: text += " [%d]" % count
+	if sim.building_protected(b): text += " · 护罩"
+	elif b.team == 1 and sim.phase == "cleanup": text += " · 清剿目标"
 	canvas.draw_string(FONT, pos + Vector2(-27, 23), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("142c35"))
 	canvas.draw_string(FONT, pos + Vector2(-28, 22), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
 
@@ -1257,7 +1375,7 @@ func rounded_bar(canvas: Node2D, rect: Rect2, ratio: float, color: Color) -> voi
 	preload("res://scripts/ui/rounded_bars.gd").draw(canvas, rect, ratio, color)
 
 func open_game_menu(page := "pause") -> void:
-	if wave_intro.active: return
+	if wave_intro.active or story_dialogue.active: return
 	close_game_menu()
 	dragging = false
 	panning = false

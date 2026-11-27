@@ -86,6 +86,7 @@ func run() -> void:
 	check(s.snow_cover == 0.0, "Accumulated snow also melts after victory")
 	var game = load("res://scenes/expedition.tscn").instantiate()
 	root.add_child(game)
+	game.story_dialogue.finish() # Skip opening for this gameplay fixture.
 	await process_frame
 	game.paused = true
 	var trees: Array[Vector2i] = game.tile_map.terrain_obstacle_cells()

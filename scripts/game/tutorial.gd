@@ -57,6 +57,14 @@ func _init() -> void:
 	sim = Training.new()
 	random_map_enabled = false
 
+func required_story() -> String:
+	# Training shares expedition controls, but campaign cutscenes must not cover
+	# lesson prompts, card selection, or its independent training checkpoints.
+	return ""
+
+func new_game_difficulty() -> String:
+	return "hard" # Training supplies its own weak targets and generous resources.
+
 func _ready() -> void:
 	old_slot = Session.current_slot
 	Session.current_slot = -1
